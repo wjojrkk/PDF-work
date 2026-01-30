@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PDF Maker – Drag, Sort & Compress</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- Libraries -->
+  <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+  <script src="https://unpkg.com/sortablejs@1.15.0/Sortable.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #020617;
+      --text: #e5e7eb;
+      --accent: #38bdf8;
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #020617;
+      --accent: #0284c7;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      padding: 20px;
+      border-radius: 16px;
+      box-shadow: 0 20px 40px rgba(0,0,0,.5);
+    }
+
+    h1 {
+      text-align: center;
+      margin: 0 0 8px;
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      opacity: .9;
+    }
+
+    .top button {
+      background: none;
+      border: none;
+      font-size: 1.1rem;
+      cursor: pointer;
+      color: var(--text);
+    }
+
+    .drop {
+      margin-top: 16px;
+      padding: 28px;
+      border: 2px dashed var(--accent);
+      border-radius: 14px;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 16px 0 0;
+    }
+
+    li {
+      background: rgba(255,255,255,.06);
+      padding: 10px;
+      border-radius: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: .85rem;
+      margin-bottom: 8px;
+    }
+
+    li span {
+      cursor: grab;
+    }
+
+    li button {
+      background: none;
+      border: none;
+      color: #ef4444;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+
+    .options {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    select {
+      flex: 1;
+      padding: 8px;
+      border-radius: 8px;
+      border: none;
+    }
+
+    .action button {
+      margin-top: 16px;
+      width: 100%;
+      padding: 12px;
+      font-size: 1rem;
+      border-radius: 12px;
+      border: none;
+      background: var(--accent);
+      font-weight: bold;
+      cursor: pointer;
+      color: #020617;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>📄 PDF Maker</h1>
+
+  <div class="top">
+    <span>Drag • Sort • Compress</span>
+    <button onclick="toggleTheme()">🌙 / ☀️</button>
+  </div>
+
+  <div class="drop" id="dropZone">
+    Drop files here or click
+    <input type="file" id="fileInput" hidden multiple accept="image/*,application/pdf">
+  </div>
+
+  <ul id="fileList"></ul>
+
+  <div class="options">
+    <select id="quality">
+      <option value="1">High quality</option>
+      <option value="0.7">Medium</option>
+      <option value="0.5">Compressed</option>
+    </select>
+  </div>
+
+  <div class="action">
+    <button onclick="createPDF()">Create PDF</button>
+  </div>
+</div>
+
+<script>
+let files = [];
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const fileList = document.getElementById('fileList');
+
+new Sortable(fileList, { animation: 150 });
+
+dropZone.onclick = () => fileInput.click();
+
+fileInput.onchange = e => addFiles(e.target.files);
+
+dropZone.ondragover = e => e.preventDefault();
+dropZone.ondrop = e => {
+  e.preventDefault();
+  addFiles(e.dataTransfer.files);
+};
+
+function addFiles(selected) {
+  for (const f of selected) files.push(f);
+  render();
+}
+
+function render() {
+  fileList.innerHTML = '';
+  files.forEach((f, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span>☰ ${f.name}</span><button onclick="removeFile(${i})">✕</button>`;
+    fileList.appendChild(li);
+  });
+}
+
+function removeFile(i) {
+  files.splice(i, 1);
+  render();
+}
+
+async function createPDF() {
+  if (!files.length) return alert("Add files first");
+
+  const pdfDoc = await PDFLib.PDFDocument.create();
+  const quality = parseFloat(document.getElementById('quality').value);
+
+  for (const f of files) {
+    const bytes = await f.arrayBuffer();
+
+    if (f.type === "application/pdf") {
+      const src = await PDFLib.PDFDocument.load(bytes);
+      const pages = await pdfDoc.copyPages(src, src.getPageIndices());
+      pages.forEach(p => pdfDoc.addPage(p));
+    } else {
+      const img = f.type.includes("png")
+        ? await pdfDoc.embedPng(bytes)
+        : await pdfDoc.embedJpg(bytes, { quality });
+
+      const page = pdfDoc.addPage([img.width, img.height]);
+      page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+    }
+  }
+
+  const pdfBytes = await pdfDoc.save();
+  const blob = new Blob([pdfBytes], { type: "application/pdf" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "output.pdf";
+  a.click();
+}
+
+function toggleTheme() {
+  document.body.dataset.theme =
+    document.body.dataset.theme === "light" ? "dark" : "light";
+}
+</script>
+
+</body>
+</html>
